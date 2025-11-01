@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Detector de Color Predominante</title>
+<style>
+  :root{
+    --bg:#000;
+    --fg:#fff;
+    --muted:rgba(255,255,255,.6);
+    --border:rgba(255,255,255,.25);
+    --radius:18px;
+    --gap:16px;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--fg);
+    font-family:Inter, Roboto, -apple-system, Segoe UI, Arial, sans-serif;
+    line-height:1.45;
+    letter-spacing:.2px;
+  }
+
+  /* Contenedor principal */
+  .app{
+    max-width:1100px;
+    margin:0 auto;
+    padding:20px;
+    display:flex;
+    flex-direction:column;
+    gap:var(--gap);
+  }
+
+  /* Top bar estilo Material (blanca, minimal) */
+  .topbar{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    border:1px solid var(--border);
+    border-radius:var(--radius);
+    padding:14px 18px;
+  }
+  .brand{
+    font-weight:700;
+    letter-spacing:.6px;
+    text-transform:uppercase;
+  }
+  .hint{color:var(--muted); font-size:.95rem}
+
+  /* Tarjetas */
+  .card{
+    border:1px solid var(--border);
+    border-radius:var(--radius);
+    padding:18px;
+    backdrop-filter:saturate(110%) blur(2px);
+  }
+  .card-title{
+    font-weight:600;
+    margin:0 0 10px 0;
+    letter-spacing:.4px;
+  }
+  .card-sub{margin:0 0 16px 0; color:var(--muted); font-size:.95rem}
+
+  /* Grid responsivo */
+  .grid{
+    display:grid;
+    grid-template-columns:1fr;
+    gap:var(--gap);
+  }
+  @media (min-width:880px){
+    .grid{grid-template-columns:1.1fr .9fr}
+  }
+
+  /* Controles */
+  .row{
+    display:flex; gap:12px; flex-wrap:wrap; align-items:center;
+  }
+  .field{
+    flex:1 1 260px;
+    display:flex; flex-direction:column; gap:8px;
+  }
+  label{font-size:.9rem; color:var(--muted)}
+  input[type="file"]{
+    padding:10px; border:1px dashed var(--border);
+    border-radius:12px; color:var(--fg); background:transparent;
+  }
+  input[type="url"], input[type="text"]{
+    padding:12px 14px; border:1px solid var(--border);
+    border-radius:12px; background:transparent; color:var(--fg);
+    outline:none;
+  }
+  input::placeholder{color:rgba(255,255,255,.35)}
+
+  /* Botones estilo material (contorno blanco) */
+  .btn{
+    appearance:none; border:1px solid var(--fg); color:var(--fg);
+    background:transparent; padding:12px 16px;
+    border-radius:999px; font-weight:600; letter-spacing:.3px;
+    cursor:pointer; transition:transform .08s ease, opacity .15s ease;
+  }
+  .btn:active{transform:scale(.98)}
+  .btn[disabled]{opacity:.45; cursor:not-allowed}
+
+  .btn-secondary{
+    border-color:var(--border); color:var(--muted);
+  }
+
+  /* Vista previa y lienzo */
+  .preview-wrap{
+    display:flex; flex-direction:column; gap:12px;
+  }
+  .preview{
+    width:100%; max-height:420px; object-fit:contain;
+    border:1px solid var(--border); border-radius:12px;
+    background:rgba(255,255,255,.04);
+  }
+  .canvas{
+    display:none; /* para procesar sin mostrarlo */
+  }
+
+  /* Resultado */
+  .result{
+    display:grid; gap:14px;
+    grid-template-columns:120px 1fr;
+    align-items:stretch;
+  }
+  .swatch{
+    border-radius:14px; border:1px solid var(--fg);
+    min-height:120px; background:#222;
+  }
+  .kv{
+    display:grid; gap:8px;
+    grid-template-columns:160px 1fr;
+    align-items:center;
+  }
+  .k{color:var(--muted)}
+  .v{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; font-size:1.02rem}
+
+  /* Chips de estado */
+  .chip{
+    display:inline-flex; align-items:center; gap:8px;
+    border:1px solid var(--border); padding:8px 12px; border-radius:999px;
+    color:var(--muted); font-size:.9rem;
+  }
+
+  .footer-note{
+    color:var(--muted);
+    font-size:.85rem;
+    text-align:center;
+    margin-top:4px;
+  }
+
+  /* Divider */
+  .divider{ height:1px; background:var(--border); border:0; }
+
+  /* Toast minimal */
+  .toast{
+    position:fixed; left:50%; transform:translateX(-50%);
+    bottom:18px; color:var(--fg); border:1px solid var(--border);
+    background:rgba(255,255,255,.04);
+    padding:10px 14px; border-radius:10px; display:none;
+  }
+</style>
+</head>
+<body>
+  <div class="app">
+    <div class="topbar card">
+      <div class="brand">Color Dominante</div>
+      <div class="hint">Sube una imagen o pega su URL, luego “Procesar”.</div>
+    </div>
+
+    <div class="grid">
+      <!-- Panel de entrada -->
+      <section class="card">
+        <h2 class="card-title">Entrada de imagen</h2>
+        <p class="card-sub">Selecciona un archivo o ingresa una URL directa (https). Solo se procesa una fuente a la vez; si proporcionas ambas, se prioriza el archivo.</p>
+
+        <div class="row" style="margin-bottom:12px">
+          <div class="field">
+            <label for="fileInput">Archivo (JPG/PNG/WebP)</label>
+            <input id="fileInput" type="file" accept="image/*">
+          </div>
+          <div class="field">
+            <label for="urlInput">URL de la imagen</label>
+            <input id="urlInput" type="url" placeholder="https://sitio.com/imagen.jpg" inputmode="url" spellcheck="false">
+          </div>
+        </div>
+
+        <div class="row">
+          <button id="processBtn" class="btn">Procesar</button>
+          <button id="resetBtn" class="btn btn-secondary">Resetear</button>
+          <span id="statusChip" class="chip" aria-live="polite">Listo</span>
+        </div>
+
+        <hr class="divider" style="margin:16px 0">
+
+        <div class="preview-wrap">
+          <img id="preview" class="preview" alt="Vista previa de la imagen" />
+          <canvas id="canvas" class="canvas"></canvas>
+        </div>
+        <p class="footer-note">Nota: si la imagen por URL no permite CORS, el navegador bloqueará el procesamiento.</p>
+      </section>
+
+      <!-- Panel de resultados -->
+      <section class="card">
+        <h2 class="card-title">Resultado</h2>
+        <p class="card-sub">Color predominante detectado (k-means sobre muestra de píxeles).</p>
+        <div class="result">
+          <div id="swatch" class="swatch" title="Muestra de color"></div>
+          <div>
+            <div class="kv"><div class="k">HEX</div><div class="v" id="hexVal">—</div></div>
+            <div class="kv"><div class="k">RGB</div><div class="v" id="rgbVal">—</div></div>
+            <div class="kv"><div class="k">CMYK</div><div class="v" id="cmykVal">—</div></div>
+            <div class="kv"><div class="k">HSB</div><div class="v" id="hsbVal">—</div></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+<script>
+/* Utilidades de conversión */
+const clamp = (v,min,max)=>Math.min(max,Math.max(min,v));
+const toHex = n => n.toString(16).padStart(2,'0');
+function rgbToHex([r,g,b]){
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`.toUpperCase();
+}
+function rgbToCmyk([r,g,b]){
+  const rn=r/255, gn=g/255, bn=b/255;
+  const k = 1 - Math.max(rn, gn, bn);
+  if (k === 1) return [0,0,0,100];
+  const c = (1 - rn - k) / (1 - k);
+  const m = (1 - gn - k) / (1 - k);
+  const y = (1 - bn - k) / (1 - k);
+  return [
+    Math.round(c*100),
+    Math.round(m*100),
+    Math.round(y*100),
+    Math.round(k*100)
+  ];
+}
+function rgbToHsb([r,g,b]){
+  const rn=r/255, gn=g/255, bn=b/255;
+  const max=Math.max(rn,gn,bn), min=Math.min(rn,gn,bn);
+  const d=max-min;
+  let h=0;
+  if(d!==0){
+    switch(max){
+      case rn: h=((gn-bn)/d)%6; break;
+      case gn: h=(bn-rn)/d+2; break;
+      case bn: h=(rn-gn)/d+4; break;
+    }
+    h*=60; if(h<0) h+=360;
+  }
+  const s = max===0?0:d/max;
+  const v = max;
+  return [Math.round(h), Math.round(s*100), Math.round(v*100)];
+}
+
+/* K-means simple sobre muestra de píxeles */
+function kmeansDominantColor(pixels, k=5, iters=10){
+  // Inicializar centroides al azar desde los píxeles
+  const centroids = [];
+  const usedIdx = new Set();
+  while(centroids.length<k && centroids.length<pixels.length){
+    const idx = Math.floor(Math.random()*pixels.length);
+    if(!usedIdx.has(idx)){
+      usedIdx.add(idx);
+      centroids.push(pixels[idx].slice());
+    }
+  }
+  let assignments = new Array(pixels.length).fill(0);
+
+  function dist2(a,b){
+    const dr=a[0]-b[0], dg=a[1]-b[1], db=a[2]-b[2];
+    return dr*dr+dg*dg+db*db;
+  }
+
+  for(let t=0;t<iters;t++){
+    // Asignación
+    for(let i=0;i<pixels.length;i++){
+      let best=0, bestD=Infinity;
+      for(let c=0;c<centroids.length;c++){
+        const d=dist2(pixels[i], centroids[c]);
+        if(d<bestD){bestD=d; best=c;}
+      }
+      assignments[i]=best;
+    }
+    // Actualización
+    const sums = Array.from({length:centroids.length},()=>[0,0,0,0]); // r,g,b,count
+    for(let i=0;i<pixels.length;i++){
+      const c=assignments[i];
+      const p=pixels[i];
+      sums[c][0]+=p[0]; sums[c][1]+=p[1]; sums[c][2]+=p[2]; sums[c][3]++;
+    }
+    for(let c=0;c<centroids.length;c++){
+      if(sums[c][3]>0){
+        centroids[c][0]=Math.round(sums[c][0]/sums[c][3]);
+        centroids[c][1]=Math.round(sums[c][1]/sums[c][3]);
+        centroids[c][2]=Math.round(sums[c][2]/sums[c][3]);
+      }else{
+        // Re-inicializar centroides vacíos con píxel aleatorio
+        const idx=Math.floor(Math.random()*pixels.length);
+        centroids[c]=pixels[idx].slice();
+      }
+    }
+  }
+  // Elegir el cluster más poblado
+  const counts = Array(centroids.length).fill(0);
+  for(const c of assignments) counts[c]++;
+  let top=0; for(let i=1;i<counts.length;i++){ if(counts[i]>counts[top]) top=i; }
+  return centroids[top];
+}
+
+/* Muestreo de píxeles: submuestreo para rendimiento */
+function samplePixelsFromImage(ctx, w, h, step=10, maxPixels=18000){
+  const {data} = ctx.getImageData(0,0,w,h);
+  const pixels=[];
+  // Calcular step si excede maxPixels
+  const est = Math.ceil((w*h)/ (step*step));
+  if(est>maxPixels){
+    const ratio = Math.sqrt((w*h)/maxPixels);
+    step = Math.max(1, Math.floor(step*ratio));
+  }
+  for(let y=0;y<h;y+=step){
+    for(let x=0;x<w;x+=step){
+      const idx = (y*w + x)*4;
+      const r=data[idx], g=data[idx+1], b=data[idx+2], a=data[idx+3];
+      if(a>10){ pixels.push([r,g,b]); }
+    }
+  }
+  return pixels;
+}
+
+/* UI helpers */
+const $ = s => document.querySelector(s);
+function toast(msg, ms=2400){
+  const t=$("#toast");
+  t.textContent=msg; t.style.display='block';
+  clearTimeout(toast._id);
+  toast._id=setTimeout(()=>t.style.display='none', ms);
+}
+function setStatus(msg){ $("#statusChip").textContent=msg; }
+
+/* Elementos */
+const fileInput = $("#fileInput");
+const urlInput  = $("#urlInput");
+const processBtn= $("#processBtn");
+const resetBtn  = $("#resetBtn");
+const preview   = $("#preview");
+const canvas    = $("#canvas");
+const swatch    = $("#swatch");
+const hexVal    = $("#hexVal");
+const rgbVal    = $("#rgbVal");
+const cmykVal   = $("#cmykVal");
+const hsbVal    = $("#hsbVal");
+
+/* Estado */
+let currentImage=null;
+
+/* Cargar archivo local */
+fileInput.addEventListener("change", e=>{
+  const f=e.target.files?.[0];
+  if(!f) return;
+  const url=URL.createObjectURL(f);
+  urlInput.value="";
+  preview.src=url;
+  currentImage = { type:"file", src:url };
+  setStatus("Imagen cargada (archivo)");
+});
+
+/* Previsualizar URL */
+urlInput.addEventListener("input", e=>{
+  if(!e.target.value) return;
+  fileInput.value="";
+  preview.removeAttribute("src");
+  currentImage=null;
+});
+
+/* Procesar */
+processBtn.addEventListener("click", async ()=>{
+  try{
+    // Prioridad: archivo > URL
+    if(fileInput.files && fileInput.files[0]){
+      if(!preview.src) preview.src = URL.createObjectURL(fileInput.files[0]);
+      currentImage = { type:"file", src:preview.src };
+    } else if(urlInput.value.trim()){
+      const src=urlInput.value.trim();
+      // Intentar cargar con CORS
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      setStatus("Cargando URL…");
+      await new Promise((res,rej)=>{
+        img.onload=()=>res();
+        img.onerror=()=>rej(new Error("No se pudo cargar la imagen (CORS o URL inválida)"));
+        img.src=src;
+      });
+      preview.src=src;
+      currentImage = { type:"url", src };
+    } else {
+      toast("Selecciona un archivo o ingresa una URL.");
+      return;
+    }
+
+    setStatus("Procesando…");
+    await new Promise(r=>setTimeout(r, 50)); // micro pausa para pintar estado
+
+    const imgEl = preview;
+    await ensureImageLoaded(imgEl);
+
+    // Ajustar lienzo y dibujar
+    const maxW=900, maxH=600;
+    const [cw,ch] = fitContain(imgEl.naturalWidth, imgEl.naturalHeight, maxW, maxH);
+    canvas.width=cw; canvas.height=ch;
+    const ctx=canvas.getContext("2d", { willReadFrequently:true });
+    ctx.imageSmoothingEnabled=true;
+    ctx.drawImage(imgEl, 0,0, cw, ch);
+
+    // Muestrear y k-means
+    const pixels = samplePixelsFromImage(ctx, cw, ch, 8 /*step base*/);
+    if(pixels.length<5) throw new Error("No se pudieron leer píxeles de la imagen.");
+    const dom = kmeansDominantColor(pixels, 5, 10); // k=5, 10 iter
+    const [r,g,b]=dom.map(v=>clamp(Math.round(v),0,255));
+
+    // Mostrar resultados
+    const hex = rgbToHex([r,g,b]);
+    const [c,m,y,k] = rgbToCmyk([r,g,b]);
+    const [h,s,v]   = rgbToHsb([r,g,b]);
+
+    swatch.style.background = `rgb(${r} ${g} ${b})`;
+    hexVal.textContent  = hex;
+    rgbVal.textContent  = `rgb(${r}, ${g}, ${b})`;
+    cmykVal.textContent = `cmyk(${c}%, ${m}%, ${y}%, ${k}%)`;
+    hsbVal.textContent  = `hsb(${h}°, ${s}%, ${v}%)`;
+
+    setStatus("Completado");
+  }catch(err){
+    console.error(err);
+    setStatus("Error");
+    toast(err.message || "Ocurrió un error al procesar la imagen.");
+  }
+});
+
+/* Resetear */
+resetBtn.addEventListener("click", ()=>{
+  fileInput.value="";
+  urlInput.value="";
+  preview.removeAttribute("src");
+  canvas.width=0; canvas.height=0;
+  swatch.style.background="transparent";
+  hexVal.textContent=rgbVal.textContent=cmykVal.textContent=hsbVal.textContent="—";
+  currentImage=null;
+  setStatus("Listo");
+});
+
+/* Helpers de imagen */
+function ensureImageLoaded(img){
+  return new Promise((res, rej)=>{
+    if(img.complete && img.naturalWidth>0) return res();
+    img.onload=()=>res();
+    img.onerror=()=>rej(new Error("No se pudo cargar la imagen."));
+  });
+}
+function fitContain(w,h,maxW,maxH){
+  const r=Math.min(maxW/w, maxH/h, 1);
+  return [Math.round(w*r), Math.round(h*r)];
+}
+</script>
+</body>
+</html>
